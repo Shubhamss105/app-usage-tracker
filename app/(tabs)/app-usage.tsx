@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   StyleSheet,
   Text,
@@ -7,9 +7,12 @@ import {
   TouchableOpacity,
   Alert,
   Platform,
+  NativeModules,
 } from "react-native";
 import { Smartphone, Clock, RefreshCw } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
+
+const { AppUsageModule } = NativeModules;
 
 interface AppUsageData {
   appName: string;
@@ -26,72 +29,31 @@ export default function AppUsageScreen() {
     setIsLoading(true);
     console.log("Fetching app usage data...");
 
-    if (Platform.OS === "web") {
+    if (Platform.OS !== "android") {
       Alert.alert(
-        "Not Available on Web",
-        "App usage tracking is only available on Android devices with Digital Wellbeing enabled."
+        "Not Available",
+        "App usage tracking is only available on Android devices."
       );
       setIsLoading(false);
       return;
     }
 
-    Alert.alert(
-      "Feature Limitation",
-      "App usage data from Digital Wellbeing requires native Android APIs that are not available in Expo Go.\n\nTo implement this feature, you would need:\n\n1. A custom development build with native modules\n2. Android UsageStatsManager API access\n3. PACKAGE_USAGE_STATS permission\n\nFor now, here's mock data to demonstrate the UI:",
-      [
-        {
-          text: "Show Mock Data",
-          onPress: () => {
-            const mockData: AppUsageData[] = [
-              {
-                appName: "Instagram",
-                packageName: "com.instagram.android",
-                usageTime: 7200000,
-                lastUsed: new Date(Date.now() - 3600000).toLocaleString(),
-              },
-              {
-                appName: "Chrome",
-                packageName: "com.android.chrome",
-                usageTime: 5400000,
-                lastUsed: new Date(Date.now() - 1800000).toLocaleString(),
-              },
-              {
-                appName: "YouTube",
-                packageName: "com.google.android.youtube",
-                usageTime: 4500000,
-                lastUsed: new Date(Date.now() - 7200000).toLocaleString(),
-              },
-              {
-                appName: "WhatsApp",
-                packageName: "com.whatsapp",
-                usageTime: 3600000,
-                lastUsed: new Date(Date.now() - 900000).toLocaleString(),
-              },
-              {
-                appName: "Gmail",
-                packageName: "com.google.android.gm",
-                usageTime: 2700000,
-                lastUsed: new Date(Date.now() - 10800000).toLocaleString(),
-              },
-              {
-                appName: "Spotify",
-                packageName: "com.spotify.music",
-                usageTime: 1800000,
-                lastUsed: new Date(Date.now() - 14400000).toLocaleString(),
-              },
-            ];
-            setAppUsageData(mockData);
-            setIsLoading(false);
-          },
-        },
-        {
-          text: "Cancel",
-          style: "cancel",
-          onPress: () => setIsLoading(false),
-        },
-      ]
-    );
+    try {
+      const usage = await AppUsageModule.getAppUsage();
+      // Sort data by usage time in descending order
+      const sortedUsage = usage.sort((a: AppUsageData, b: AppUsageData) => b.usageTime - a.usageTime);
+      setAppUsageData(sortedUsage);
+    } catch (e) {
+      console.error(e);
+      Alert.alert("Error", "Could not fetch app usage data. Please ensure you have granted the necessary permissions.");
+    } finally {
+      setIsLoading(false);
+    }
   };
+
+  useEffect(() => {
+    fetchAppUsage();
+  }, []);
 
   const formatTime = (milliseconds: number): string => {
     const hours = Math.floor(milliseconds / 3600000);
@@ -106,6 +68,11 @@ export default function AppUsageScreen() {
   const getTotalUsageTime = (): string => {
     const total = appUsageData.reduce((sum, app) => sum + app.usageTime, 0);
     return formatTime(total);
+  };
+
+  const formatLastUsed = (timestamp: string): string => {
+    const date = new Date(parseInt(timestamp, 10));
+    return date.toLocaleString();
   };
 
   return (
@@ -139,7 +106,7 @@ export default function AppUsageScreen() {
         >
           <RefreshCw size={20} color="#fff" />
           <Text style={styles.refreshButtonText}>
-            {isLoading ? "Loading..." : "Fetch App Usage"}
+            {isLoading ? "Loading..." : "Refresh Usage"}
           </Text>
         </TouchableOpacity>
       </LinearGradient>
@@ -157,12 +124,16 @@ export default function AppUsageScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {appUsageData.length === 0 ? (
+          {isLoading && appUsageData.length === 0 ? (
+             <View style={styles.emptyState}>
+                <Text style={styles.emptyText}>Loading app usage data...</Text>
+             </View>
+          ) : appUsageData.length === 0 ? (
             <View style={styles.emptyState}>
               <Smartphone size={48} color="#ccc" />
               <Text style={styles.emptyText}>No app usage data</Text>
               <Text style={styles.emptySubtext}>
-                Tap the button above to fetch data
+                Tap the button above to fetch data. You may need to grant usage access permission in your phone's settings.
               </Text>
             </View>
           ) : (
@@ -184,7 +155,7 @@ export default function AppUsageScreen() {
                       {formatTime(app.usageTime)}
                     </Text>
                   </View>
-                  <Text style={styles.lastUsed}>Last used: {app.lastUsed}</Text>
+                  <Text style={styles.lastUsed}>Last used: {formatLastUsed(app.lastUsed)}</Text>
                 </View>
               </View>
             ))
@@ -201,7 +172,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#f5f5f5",
   },
   gradient: {
-    paddingTop: 20,
+    paddingTop: 60,
     paddingBottom: 30,
     paddingHorizontal: 20,
   },
@@ -303,11 +274,15 @@ const styles = StyleSheet.create({
     fontWeight: "600" as const,
     color: "#6b7280",
     marginTop: 16,
+    textAlign: 'center',
+    paddingHorizontal: 20,
   },
   emptySubtext: {
     fontSize: 14,
     color: "#9ca3af",
-    marginTop: 4,
+    marginTop: 8,
+    textAlign: 'center',
+    paddingHorizontal: 20,
   },
   card: {
     backgroundColor: "#fff",
